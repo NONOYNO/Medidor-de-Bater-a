@@ -1,0 +1,162 @@
+@page "/battery"
+@using Microsoft.Maui.Devices
+@implements IDisposable
+
+<PageTitle>Medidor de Batería</PageTitle>
+
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card shadow">
+                <div class="card-header bg-primary text-white">
+                    <h3 class="card-title mb-0">
+                        <i class="bi bi-battery-full"></i> Estado de la Batería
+                    </h3>
+                </div>
+                <div class="card-body text-center">
+                    <div class="mb-4">
+                        <h1 class="@GetBatteryLevelClass()" style="font-size: 4rem; font-weight: bold;">
+                            @BatteryLevel%
+                        </h1>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <h5 class="mb-2">Estado:</h5>
+                        <span class="badge @GetBatteryStateClass() fs-6 px-3 py-2">
+                            @BatteryStateText
+                        </span>
+                    </div>
+                    
+                    <div class="progress mb-3" style="height: 30px;">
+                        <div class="progress-bar @GetProgressBarClass()" 
+                             role="progressbar" 
+                             style="width: @BatteryLevel%"
+                             aria-valuenow="@BatteryLevel" 
+                             aria-valuemin="0" 
+                             aria-valuemax="100">
+                            @BatteryLevel%
+                        </div>
+                    </div>
+                    
+                    <div class="mt-4">
+                        <small class="text-muted">
+                            Última actualización: @LastUpdate.ToString("HH:mm:ss")
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private double batteryLevel = 0;
+    private BatteryState batteryState = BatteryState.Unknown;
+    private DateTime lastUpdate = DateTime.Now;
+    private System.Threading.Timer? updateTimer;
+
+    private double BatteryLevel => batteryLevel;
+    private string BatteryStateText => GetBatteryStateText(batteryState);
+    private DateTime LastUpdate => lastUpdate;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        LoadBatteryInfo();
+        
+        // Actualizar cada 2 segundos
+        updateTimer = new System.Threading.Timer(_ => 
+        {
+            LoadBatteryInfo();
+            InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+    }
+
+    private void LoadBatteryInfo()
+    {
+        try
+        {
+            // Usar reflexión para acceder a la API de Battery de forma compatible
+            var batteryType = typeof(Microsoft.Maui.Devices.Battery);
+            
+            // Intentar obtener la propiedad Default
+            var defaultProp = batteryType.GetProperty("Default", 
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            
+            if (defaultProp != null)
+            {
+                var batteryInstance = defaultProp.GetValue(null);
+                if (batteryInstance != null)
+                {
+                    var chargeLevelProp = batteryInstance.GetType().GetProperty("ChargeLevel");
+                    var stateProp = batteryInstance.GetType().GetProperty("State");
+                    
+                    if (chargeLevelProp != null && stateProp != null)
+                    {
+                        var chargeLevel = (double)(chargeLevelProp.GetValue(batteryInstance) ?? 0.0);
+                        var state = (BatteryState)(stateProp.GetValue(batteryInstance) ?? BatteryState.Unknown);
+                        
+                        batteryLevel = chargeLevel * 100;
+                        batteryState = state;
+                        lastUpdate = DateTime.Now;
+                        return;
+                    }
+                }
+            }
+            
+            // Si no se puede acceder, establecer valores por defecto
+            batteryLevel = 0;
+            batteryState = BatteryState.Unknown;
+        }
+        catch (Exception)
+        {
+            batteryLevel = 0;
+            batteryState = BatteryState.Unknown;
+        }
+    }
+
+    private string GetBatteryStateText(BatteryState state)
+    {
+        return state switch
+        {
+            BatteryState.Charging => "Cargando",
+            BatteryState.Discharging => "Descargando",
+            BatteryState.Full => "Completa",
+            BatteryState.NotCharging => "No Cargando",
+            BatteryState.NotPresent => "No Presente",
+            _ => "Desconocido"
+        };
+    }
+
+    private string GetBatteryLevelClass()
+    {
+        return batteryLevel < 20 ? "text-danger" : "text-success";
+    }
+
+    private string GetBatteryStateClass()
+    {
+        return batteryState switch
+        {
+            BatteryState.Charging => "bg-success",
+            BatteryState.Discharging => "bg-warning",
+            BatteryState.Full => "bg-info",
+            BatteryState.NotCharging => "bg-secondary",
+            _ => "bg-secondary"
+        };
+    }
+
+    private string GetProgressBarClass()
+    {
+        if (batteryLevel < 20)
+            return "bg-danger";
+        else if (batteryLevel < 50)
+            return "bg-warning";
+        else
+            return "bg-success";
+    }
+
+    public void Dispose()
+    {
+        updateTimer?.Dispose();
+    }
+}
